@@ -33,6 +33,26 @@ const App: React.FC = () => {
     }
   }, []);
 
+  // Handle Hash Routing for Privacy Policy
+  useEffect(() => {
+    const handleHashChange = () => {
+      const hash = window.location.hash;
+      if (hash === '#/pocketopia/privacy-policy') {
+        const pocketopia = brands.find(b => b.id === 'pocketopia');
+        if (pocketopia) {
+          setSelectedBrand(pocketopia);
+        }
+      } else if (hash === '') {
+        // If hash is cleared, we might want to close modal, 
+        // but BrandModal has its own onClose that sets selectedBrand to null
+      }
+    };
+
+    window.addEventListener('hashchange', handleHashChange);
+    
+    return () => window.removeEventListener('hashchange', handleHashChange);
+  }, [brands]);
+
   // Track Auth State
   useEffect(() => {
     console.log("App: Setting up onAuthStateChanged");

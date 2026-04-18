@@ -1,31 +1,5 @@
 {
   "entities": {
-    "WaitlistEntry": {
-      "title": "Waitlist Entry",
-      "description": "A user's email signed up for a brand's waitlist.",
-      "type": "object",
-      "properties": {
-        "email": {
-          "type": "string",
-          "format": "email",
-          "description": "User's email address."
-        },
-        "brandId": {
-          "type": "string",
-          "description": "The ID of the brand the user is interested in."
-        },
-        "brandName": {
-          "type": "string",
-          "description": "The name of the brand."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "When the user signed up."
-        }
-      },
-      "required": ["email", "brandId", "createdAt"]
-    },
     "AppTemplate": {
       "title": "App Template",
       "description": "A demo template for a specific company.",
@@ -47,9 +21,9 @@
       },
       "required": ["companyName", "imageUrl", "createdAt"]
     },
-    "Inquiry": {
-      "title": "Inquiry",
-      "description": "A quote request or waitlist entry.",
+    "HubRequest": {
+      "title": "Hub Request",
+      "description": "A quote request, waitlist entry, or booking inquiry.",
       "type": "object",
       "properties": {
         "email": {
@@ -57,27 +31,59 @@
           "format": "email",
           "description": "User's email address."
         },
-        "companyName": {
-          "type": "string",
-          "description": "The company name (for quote requests)."
-        },
-        "message": {
-          "type": "string",
-          "description": "The message or request details."
-        },
-        "type": {
-          "type": "string",
-          "enum": ["waitlist", "quote"],
-          "description": "The type of inquiry."
-        },
         "brandId": {
           "type": "string",
           "description": "The ID of the brand."
         },
+        "brandName": {
+          "type": "string",
+          "description": "The name of the brand."
+        },
+        "brandCategory": {
+          "type": "string",
+          "description": "The business category (services, entertainment, etc.)."
+        },
+        "type": {
+          "type": "string",
+          "enum": ["waitlist", "quote", "inquiry", "pitchdeck"],
+          "description": "The type of request."
+        },
+        "appType": {
+          "type": "string",
+          "description": "For Pocketopia app concepts."
+        },
+        "interest": {
+          "type": "string",
+          "description": "For Weddings/Twizted project types."
+        },
+        "date": {
+          "type": "integer",
+          "description": "Selected day of the month."
+        },
+        "time": {
+          "type": "string",
+          "description": "Selected time slot."
+        },
+        "companyName": {
+          "type": "string",
+          "description": "For quote or template requests."
+        },
+        "message": {
+          "type": "string",
+          "description": "Additional context or reason for interest."
+        },
+        "name": {
+          "type": "string",
+          "description": "Requester name (for pitchdecks)."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Reason for interest (for pitchdecks)."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
-          "description": "When the inquiry was made."
+          "description": "Timestamp of creation."
         }
       },
       "required": ["email", "type", "createdAt"]
@@ -133,17 +139,13 @@
     }
   },
   "firestore": {
-    "/waitlist/{entryId}": {
-      "schema": "WaitlistEntry",
-      "description": "Collection of waitlist sign-ups (Legacy)."
-    },
     "/appTemplates/{templateId}": {
       "schema": "AppTemplate",
       "description": "Demo templates for companies."
     },
-    "/inquiries/{inquiryId}": {
-      "schema": "Inquiry",
-      "description": "Consolidated mail/leads collection."
+    "/requests/{requestId}": {
+      "schema": "HubRequest",
+      "description": "Unified collection for all incoming hub transmissions."
     },
     "/assets/{brandId}": {
       "schema": "AssetOverride",

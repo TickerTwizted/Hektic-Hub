@@ -26,28 +26,18 @@ service cloud.firestore {
           (request.auth.token.email == "orchestraofdeath@gmail.com" && request.auth.token.email_verified == true));
     }
 
-    function isValidWaitlistEntry(data) {
-      return data.keys().hasAll(['email', 'brandId', 'createdAt']) &&
-             data.email is string && data.email.size() > 0 && data.email.size() < 256 &&
-             data.brandId is string && data.brandId.size() > 0 &&
-             data.createdAt is timestamp;
-    }
-
-    match /waitlist/{entryId} {
-      allow create: if isValidWaitlistEntry(request.resource.data);
-      allow read: if isAdmin();
-    }
-
     match /appTemplates/{templateId} {
       allow read: if true;
       allow write: if isAdmin();
     }
 
-    match /inquiries/{inquiryId} {
+    match /requests/{requestId} {
       allow create: if request.resource.data.keys().hasAll(['email', 'type', 'createdAt']) &&
                       request.resource.data.email is string &&
-                      request.resource.data.type in ['waitlist', 'quote'];
+                      request.resource.data.type in ['waitlist', 'quote', 'inquiry', 'pitchdeck'] &&
+                      request.resource.data.createdAt == request.time;
       allow read: if isAdmin();
+      allow delete: if isAdmin();
     }
 
     match /assets/{brandId} {

@@ -41,7 +41,7 @@ interface BrandModalProps {
   onClose: () => void;
 }
 
-type ModalView = 'details' | 'inquiry' | 'success' | 'portfolio' | 'waitlist' | 'demo' | 'epk' | 'pitchdeck';
+type ModalView = 'details' | 'inquiry' | 'success' | 'portfolio' | 'waitlist' | 'demo' | 'epk' | 'pitchdeck' | 'privacy';
 
 export const BrandModal: React.FC<BrandModalProps> = ({ brand, onClose }) => {
   const [isVisible, setIsVisible] = useState(false);
@@ -80,6 +80,7 @@ export const BrandModal: React.FC<BrandModalProps> = ({ brand, onClose }) => {
     if (isAcropolis) {
       setView('waitlist');
     }
+    
     document.body.style.overflow = 'hidden';
     return () => {
       document.body.style.overflow = 'auto';
@@ -88,6 +89,10 @@ export const BrandModal: React.FC<BrandModalProps> = ({ brand, onClose }) => {
 
   const handleClose = () => {
     setIsVisible(false);
+    // Clear hash if we were in privacy view
+    if (window.location.hash === '#/pocketopia/privacy-policy') {
+      window.history.replaceState(null, '', ' ');
+    }
     setTimeout(onClose, 300);
   };
 
@@ -95,10 +100,11 @@ export const BrandModal: React.FC<BrandModalProps> = ({ brand, onClose }) => {
     if (!email) return;
     setIsSubmitting(true);
     try {
-      await addDoc(collection(db, 'inquiries'), {
+      await addDoc(collection(db, 'requests'), {
         email,
         brandId: brand.id,
         brandName: brand.name,
+        brandCategory: brand.category,
         type: 'inquiry',
         appType: selectedAppType,
         date: selectedDate,
@@ -121,10 +127,11 @@ export const BrandModal: React.FC<BrandModalProps> = ({ brand, onClose }) => {
     if (!email) return;
     setIsSubmitting(true);
     try {
-      await addDoc(collection(db, 'inquiries'), {
+      await addDoc(collection(db, 'requests'), {
         email,
         brandId: brand.id,
         brandName: brand.name,
+        brandCategory: brand.category,
         type: 'inquiry',
         interest: isTwizted ? selectedInterest : (isWedding ? selectedInterest : null),
         date: selectedDate,
@@ -320,10 +327,11 @@ export const BrandModal: React.FC<BrandModalProps> = ({ brand, onClose }) => {
       setError(null);
       
       try {
-        await addDoc(collection(db, 'inquiries'), {
+        await addDoc(collection(db, 'requests'), {
           email,
           brandId: brand.id,
           brandName: brand.name,
+          brandCategory: brand.category,
           type: 'waitlist',
           createdAt: serverTimestamp()
         });
@@ -419,10 +427,11 @@ export const BrandModal: React.FC<BrandModalProps> = ({ brand, onClose }) => {
       setError(null);
       
       try {
-        await addDoc(collection(db, 'inquiries'), {
+        await addDoc(collection(db, 'requests'), {
           ...formData,
           brandId: brand.id,
           brandName: brand.name,
+          brandCategory: brand.category,
           type: 'pitchdeck',
           createdAt: serverTimestamp()
         });
@@ -541,12 +550,13 @@ export const BrandModal: React.FC<BrandModalProps> = ({ brand, onClose }) => {
 
       setIsSubmitting(true);
       try {
-        await addDoc(collection(db, 'inquiries'), {
+        await addDoc(collection(db, 'requests'), {
           email,
           companyName: selectedTemplate.companyName,
           type: 'quote',
           brandId: brand.id,
           brandName: brand.name,
+          brandCategory: brand.category,
           message: `Quote request for ${selectedTemplate.companyName} app template.`,
           createdAt: serverTimestamp()
         });
@@ -841,6 +851,106 @@ export const BrandModal: React.FC<BrandModalProps> = ({ brand, onClose }) => {
     </div>
   );
 
+  const PrivacyPolicyScreen = () => (
+    <div className="max-w-4xl mx-auto space-y-8 py-10 px-4 sm:px-10 animate-fade-in text-left">
+      <div className="flex items-center gap-4 mb-8">
+        <button onClick={() => {
+          setView('details');
+          window.history.replaceState(null, '', ' ');
+        }} className="p-2 rounded-full glass-card hover:bg-white/10 transition-colors">
+          <ChevronLeft className="w-6 h-6 text-white" />
+        </button>
+        <h2 className="font-futuristic font-black text-2xl sm:text-4xl uppercase tracking-widest text-white">Privacy Policy</h2>
+      </div>
+
+      <div className="glass-card p-6 sm:p-10 rounded-[2rem] border border-white/10 space-y-8 overflow-y-auto max-h-[60vh] custom-scrollbar">
+        <div className="space-y-2 border-b border-white/10 pb-6">
+          <h3 className="text-xl font-futuristic font-bold text-red-500">Pocketopia LLC | Universal Privacy Policy</h3>
+          <p className="text-xs text-gray-400 uppercase tracking-widest">Last Updated: April 2026</p>
+        </div>
+
+        <div className="space-y-6 text-gray-300 font-light leading-relaxed text-sm sm:text-base">
+          <section className="space-y-3">
+            <h4 className="font-futuristic font-bold text-white uppercase text-sm tracking-widest">1. Overview</h4>
+            <p>This Privacy Policy applies to all applications, services, and websites operated by Pocketopia LLC, including BandTag. We are committed to protecting the privacy of our users while providing powerful tools for musicians, venues, and creators.</p>
+          </section>
+
+          <section className="space-y-3">
+            <h4 className="font-futuristic font-bold text-white uppercase text-sm tracking-widest">2. Information We Collect</h4>
+            <p>To provide our services, we may collect:</p>
+            <ul className="list-disc pl-5 space-y-2 text-gray-400">
+              <li><strong className="text-white">Account Information:</strong> Name, email address, and profile details.</li>
+              <li><strong className="text-white">User Content:</strong> Event details, musician bios, and digital EPKs.</li>
+              <li><strong className="text-white">Device Data:</strong> IP address, device type, and operating system for app stability.</li>
+              <li><strong className="text-white">Usage Data:</strong> Information on how you interact with our apps.</li>
+            </ul>
+          </section>
+
+          <section className="space-y-3">
+            <h4 className="font-futuristic font-bold text-white uppercase text-sm tracking-widest">3. Artificial Intelligence & "The Roadie"</h4>
+            <p>Our services utilize Artificial Intelligence (AI) to enhance the user experience.</p>
+            <ul className="list-disc pl-5 space-y-2 text-gray-400">
+              <li><strong className="text-white">Feature Use:</strong> Our AI assistant ("The Roadie") processes user-provided data to generate packing lists, equipment inventories, and event schedules.</li>
+              <li><strong className="text-white">Data Processing:</strong> AI processing is used solely to generate content for the user. We do not sell your personal data to third-party AI trainers.</li>
+              <li><strong className="text-white">User Control:</strong> Information generated by AI is under the user's control and can be edited or deleted at any time.</li>
+            </ul>
+          </section>
+
+          <section className="space-y-3">
+            <h4 className="font-futuristic font-bold text-white uppercase text-sm tracking-widest">4. How We Use Your Information</h4>
+            <p>We use your data to:</p>
+            <ul className="list-disc pl-5 space-y-2 text-gray-400">
+              <li>Facilitate networking and booking between musicians and venues.</li>
+              <li>Power AI-driven tools (like the packing list generator).</li>
+              <li>Send essential account notifications and updates.</li>
+              <li>Improve the performance and security of the Pocketopia ecosystem.</li>
+            </ul>
+          </section>
+
+          <section className="space-y-3">
+            <h4 className="font-futuristic font-bold text-white uppercase text-sm tracking-widest">5. Data Sharing & Disclosure</h4>
+            <p>Pocketopia LLC does not sell your personal data. We only share information when:</p>
+            <ul className="list-disc pl-5 space-y-2 text-gray-400">
+              <li>Necessary to facilitate a booking (e.g., sharing a musician’s EPK with a venue).</li>
+              <li>Required by law to protect our users or comply with legal obligations.</li>
+            </ul>
+          </section>
+
+          <section className="space-y-3">
+            <h4 className="font-futuristic font-bold text-white uppercase text-sm tracking-widest">6. Data Deletion & Retention (Required for App Store)</h4>
+            <p>We believe you should own your data.</p>
+            <ul className="list-disc pl-5 space-y-2 text-gray-400">
+              <li><strong className="text-white">Deletion:</strong> Users may request the permanent deletion of their account and all associated data at any time.</li>
+              <li><strong className="text-white">How to Delete:</strong> To request deletion, please use the "Delete Account" feature within the app settings or email us at support@hektichub.com. Data will be removed from our active databases within 30 days.</li>
+            </ul>
+          </section>
+
+          <section className="space-y-3">
+            <h4 className="font-futuristic font-bold text-white uppercase text-sm tracking-widest">7. Security</h4>
+            <p>We implement industry-standard security measures to protect your information. However, no method of transmission over the internet is 100% secure.</p>
+          </section>
+
+          <section className="space-y-3">
+            <h4 className="font-futuristic font-bold text-white uppercase text-sm tracking-widest">8. Contact Us</h4>
+            <p>If you have questions about this policy or the Pocketopia ecosystem, please contact:</p>
+            <div className="bg-red-600/10 border border-red-500/20 p-4 rounded-xl text-xs sm:text-sm">
+              <p className="text-white font-bold">Pocketopia LLC</p>
+              <p className="text-gray-400">Support Email: <a href="mailto:pocketopiaapps@gmail.com" className="text-red-500 hover:text-red-400 underline transition-colors">pocketopiaapps@gmail.com</a></p>
+            </div>
+          </section>
+        </div>
+      </div>
+      <div className="flex justify-center pt-4">
+        <button onClick={() => {
+          setView('details');
+          window.history.replaceState(null, '', ' ');
+        }} className="px-8 py-3 bg-white/5 border border-white/10 rounded-xl font-futuristic text-[10px] font-bold uppercase tracking-widest hover:bg-white/10 transition-all text-gray-400 hover:text-white">
+          Return to Details
+        </button>
+      </div>
+    </div>
+  );
+
   const themeClasses = isWedding ? "wedding-bg text-rose-900" : "bg-black/90 text-white";
 
   return (
@@ -898,28 +1008,44 @@ export const BrandModal: React.FC<BrandModalProps> = ({ brand, onClose }) => {
                   </div>
                 )}
 
-                <div className="flex flex-wrap gap-3 sm:gap-6 pt-2 sm:pt-6 justify-center">
-                  {brand.links.map((link, idx) => (
-                    <button key={idx} onClick={() => { 
-                      if ((isWedding || isPocketopia || isTwizted) && (link.label.includes('Inquire') || link.label.includes('Book'))) setView('inquiry'); 
-                      else if (isPocketopia && link.label.includes('See my Demo')) setView('demo');
-                      else if (link.label.includes('EPK')) setView('epk');
-                      else if (link.label.includes('Join the waiting list') || link.label.includes('Join mailing list')) setView('waitlist');
-                      else if (link.label.includes('Get Pitchdeck')) setView('pitchdeck');
-                      else if (isChurchOrion || link.label.toLowerCase().includes('coming soon')) {
-                        setToastMessage({ title: 'Coming Soon', body: `${link.label} is currently under construction. Please check back later!` });
-                        setShowToast(true);
-                        setTimeout(() => setShowToast(false), 3000);
-                      }
-                      else if (link.url !== '#') window.open(link.url, '_blank'); 
-                    }} className={`flex items-center px-6 py-4 sm:px-10 sm:py-5 rounded-xl sm:rounded-2xl font-bold transition-all duration-500 transform hover:-translate-y-1 hover:shadow-2xl active:scale-95 ${isWedding ? 'bg-rose-600 text-white shadow-lg hover:bg-rose-700' : link.type === 'primary' ? 'shadow-[0_10px_20px_rgba(255,255,255,0.1)]' : 'glass-card border-2 border-white/20 hover:border-white/60 text-white'}`} style={!isWedding && link.type === 'primary' ? { backgroundColor: brand.theme.accent, color: isLightAccent ? '#000' : '#fff' } : {}}>
-                      {getLinkIcon(link.label, link.type)}
-                      <span className={isWedding ? 'font-romantic text-lg sm:text-xl' : 'text-[11px] sm:text-base'}>{link.label}</span>
+                <div className="flex flex-col items-center gap-6 pt-2 sm:pt-6">
+                  <div className="flex flex-wrap gap-3 sm:gap-6 justify-center">
+                    {brand.links.map((link, idx) => (
+                      <button key={idx} onClick={() => { 
+                        if ((isWedding || isPocketopia || isTwizted) && (link.label.includes('Inquire') || link.label.includes('Book'))) setView('inquiry'); 
+                        else if (isPocketopia && link.label.includes('See my Demo')) setView('demo');
+                        else if (link.label.includes('EPK')) setView('epk');
+                        else if (link.label.includes('Join the waiting list') || link.label.includes('Join mailing list')) setView('waitlist');
+                        else if (link.label.includes('Get Pitchdeck')) setView('pitchdeck');
+                        else if (isChurchOrion || link.label.toLowerCase().includes('coming soon')) {
+                          setToastMessage({ title: 'Coming Soon', body: `${link.label} is currently under construction. Please check back later!` });
+                          setShowToast(true);
+                          setTimeout(() => setShowToast(false), 3000);
+                        }
+                        else if (link.url !== '#') window.open(link.url, '_blank'); 
+                      }} className={`flex items-center px-6 py-4 sm:px-10 sm:py-5 rounded-xl sm:rounded-2xl font-bold transition-all duration-500 transform hover:-translate-y-1 hover:shadow-2xl active:scale-95 ${isWedding ? 'bg-rose-600 text-white shadow-lg hover:bg-rose-700' : link.type === 'primary' ? 'shadow-[0_10px_20px_rgba(255,255,255,0.1)]' : 'glass-card border-2 border-white/20 hover:border-white/60 text-white'}`} style={!isWedding && link.type === 'primary' ? { backgroundColor: brand.theme.accent, color: isLightAccent ? '#000' : '#fff' } : {}}>
+                        {getLinkIcon(link.label, link.type)}
+                        <span className={isWedding ? 'font-romantic text-lg sm:text-xl' : 'text-[11px] sm:text-base'}>{link.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                  
+                  {isPocketopia && (
+                    <button 
+                      onClick={() => {
+                        window.location.hash = '/pocketopia/privacy-policy';
+                        setView('privacy');
+                      }}
+                      className="text-[10px] font-bold uppercase tracking-[0.2em] text-gray-500 hover:text-white transition-colors border-b border-white/10 hover:border-white/40 pb-1"
+                    >
+                      Universal Privacy Policy
                     </button>
-                  ))}
+                  )}
                 </div>
               </div>
             </div>
+          ) : view === 'privacy' ? (
+            <PrivacyPolicyScreen />
           ) : view === 'epk' ? (
             <EPKScreen />
           ) : view === 'inquiry' ? (

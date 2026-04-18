@@ -51,11 +51,12 @@ const handleFirestoreError = (error: unknown, operationType: OperationType, path
   throw new Error(JSON.stringify(errInfo));
 };
 
-interface Inquiry {
+interface HubRequest {
   id: string;
   email: string;
   brandId?: string;
   brandName?: string;
+  brandCategory?: string;
   companyName?: string;
   message?: string;
   type: 'waitlist' | 'quote' | 'inquiry';
@@ -86,9 +87,9 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ brands, onUpdateBrands, on
   console.log("AdminMenu rendering. User:", user?.email, "isAuthReady:", isAuthReady);
   const [activeTab, setActiveTab] = useState<'assets' | 'mail' | 'templates'>(isUserMode ? 'templates' : 'assets');
   const [editingBrands, setEditingBrands] = useState<Brand[]>(brands);
-  const [inquiries, setInquiries] = useState<Inquiry[]>([]);
+  const [requests, setRequests] = useState<HubRequest[]>([]);
   const [templates, setTemplates] = useState<AppTemplate[]>([]);
-  const [selectedMailbox, setSelectedMailbox] = useState<'all' | 'twizted' | 'wedding' | 'pocketopia' | 'acropolis'>('all');
+  const [selectedMailbox, setSelectedMailbox] = useState<'all' | 'services' | 'entertainment' | 'streaming' | 'affiliations' | 'music-video-network'>('all');
   const [isLoadingMail, setIsLoadingMail] = useState(false);
   const [isLoadingTemplates, setIsLoadingTemplates] = useState(false);
   const [processingId, setProcessingId] = useState<string | null>(null);
@@ -131,16 +132,16 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ brands, onUpdateBrands, on
   useEffect(() => {
     if (activeTab === 'mail') {
       setIsLoadingMail(true);
-      const q = query(collection(db, 'inquiries'), orderBy('createdAt', 'desc'));
+      const q = query(collection(db, 'requests'), orderBy('createdAt', 'desc'));
       const unsubscribe = onSnapshot(q, (snapshot) => {
         const entries = snapshot.docs.map(doc => ({
           id: doc.id,
           ...doc.data()
-        })) as Inquiry[];
-        setInquiries(entries);
+        })) as HubRequest[];
+        setRequests(entries);
         setIsLoadingMail(false);
       }, (error) => {
-        console.error("Error fetching inquiries:", error);
+        console.error("Error fetching requests:", error);
         setIsLoadingMail(false);
       });
       return () => unsubscribe();
@@ -349,13 +350,9 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ brands, onUpdateBrands, on
     }
   };
 
-  const filteredInquiries = inquiries.filter(inquiry => {
+  const filteredRequests = requests.filter(request => {
     if (selectedMailbox === 'all') return true;
-    if (selectedMailbox === 'twizted') return inquiry.brandId === 'twizted-images';
-    if (selectedMailbox === 'wedding') return inquiry.brandId === 'premiere-weddings';
-    if (selectedMailbox === 'pocketopia') return inquiry.brandId === 'pocketopia';
-    if (selectedMailbox === 'acropolis') return inquiry.brandId === 'acropolis-apparel';
-    return true;
+    return request.brandCategory === selectedMailbox;
   });
 
   return (
@@ -878,13 +875,13 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ brands, onUpdateBrands, on
                   <Mail className="w-4 h-4 text-red-500" /> Incoming Transmissions
                 </h3>
                 <div className="flex gap-2 overflow-x-auto no-scrollbar pb-2 sm:pb-0">
-                  {(['all', 'twizted', 'wedding', 'pocketopia', 'acropolis'] as const).map(box => (
+                  {(['all', 'services', 'entertainment', 'streaming', 'affiliations', 'music-video-network'] as const).map(box => (
                     <button
                       key={box}
                       onClick={() => setSelectedMailbox(box)}
                       className={`whitespace-nowrap px-3 py-1.5 rounded-lg text-[8px] font-futuristic font-bold uppercase tracking-widest transition-all border ${selectedMailbox === box ? 'bg-red-600 border-red-600 text-white' : 'glass-card border-white/10 text-gray-500 hover:text-white'}`}
                     >
-                      {box === 'all' ? 'All' : box === 'twizted' ? 'Twizted' : box === 'wedding' ? 'Weddings' : box === 'pocketopia' ? 'Pocketopia' : 'Acropolis'}
+                      {box === 'music-video-network' ? 'MVN' : box}
                     </button>
                   ))}
                 </div>
@@ -895,14 +892,14 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ brands, onUpdateBrands, on
                   <Loader2 className="w-8 h-8 text-red-600 animate-spin" />
                   <p className="text-[10px] font-futuristic text-gray-500 uppercase tracking-widest">Accessing Secure Database...</p>
                 </div>
-              ) : filteredInquiries.length === 0 ? (
+              ) : filteredRequests.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-20 space-y-4 glass-card rounded-2xl border border-white/5">
                   <Mail className="w-12 h-12 text-gray-700" />
                   <p className="text-[10px] font-futuristic text-gray-500 uppercase tracking-widest">No transmissions in this mailbox.</p>
                 </div>
               ) : (
                 <div className="space-y-3">
-                  {filteredInquiries.map(entry => (
+                  {filteredRequests.map(entry => (
                     <div key={entry.id} className="glass-card rounded-xl border border-white/5 p-4 space-y-3 group hover:border-red-500/30 transition-all">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
@@ -922,6 +919,9 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ brands, onUpdateBrands, on
                           <span className="text-[8px] font-futuristic text-red-500 uppercase tracking-widest">Type: {entry.type}</span>
                           {entry.brandName && (
                             <span className="text-[8px] font-futuristic text-gray-500 uppercase tracking-widest">Brand: {entry.brandName}</span>
+                          )}
+                          {entry.brandCategory && (
+                            <span className="text-[8px] font-futuristic text-amber-500 uppercase tracking-widest">Sector: {entry.brandCategory}</span>
                           )}
                           {entry.companyName && (
                             <span className="text-[8px] font-futuristic text-gray-500 uppercase tracking-widest">Company: {entry.companyName}</span>
@@ -958,7 +958,7 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ brands, onUpdateBrands, on
                         <button 
                           onClick={async () => {
                             if (confirm('Delete this inquiry?')) {
-                              await deleteDoc(doc(db, 'inquiries', entry.id));
+                              await deleteDoc(doc(db, 'requests', entry.id));
                             }
                           }}
                           className="p-1 text-gray-600 hover:text-red-500 transition-colors opacity-0 group-hover:opacity-100"
