@@ -4,8 +4,8 @@ import { Brand } from '../types';
 import { BRANDS } from '../constants';
 import { X, Upload, Save, Image as ImageIcon, Video, Trash2, Shield, Loader2, FileUp, List, Mail, Calendar, Plus, Search, MessageSquare, Clock, Bell } from 'lucide-react';
 import { db, auth } from '../firebase';
-import { collection, query, orderBy, onSnapshot, addDoc, deleteDoc, doc, serverTimestamp, setDoc } from 'firebase/firestore';
-import { signInWithPopup, GoogleAuthProvider, signOut, User } from 'firebase/auth';
+import { collection, query, orderBy, onSnapshot, addDoc, deleteDoc, doc, serverTimestamp, setDoc, getDoc } from 'firebase/firestore';
+import { signOut, User } from 'firebase/auth';
 
 enum OperationType {
   CREATE = 'create',
@@ -54,12 +54,13 @@ const handleFirestoreError = (error: unknown, operationType: OperationType, path
 interface HubRequest {
   id: string;
   email: string;
+  phone?: string;
   brandId?: string;
   brandName?: string;
   brandCategory?: string;
   companyName?: string;
   message?: string;
-  type: 'waitlist' | 'quote' | 'inquiry';
+  type: 'waitlist' | 'quote' | 'inquiry' | 'inquiry_ai';
   date?: number;
   time?: string;
   interest?: string;
@@ -81,9 +82,10 @@ interface AdminMenuProps {
   isUserMode?: boolean;
   user: User | null;
   isAuthReady: boolean;
+  isAssetsLoading: boolean;
 }
 
-export const AdminMenu: React.FC<AdminMenuProps> = ({ brands, onUpdateBrands, onClose, isUserMode = false, user, isAuthReady }) => {
+export const AdminMenu: React.FC<AdminMenuProps> = ({ brands, onUpdateBrands, onClose, isUserMode = false, user, isAuthReady, isAssetsLoading }) => {
   console.log("AdminMenu rendering. User:", user?.email, "isAuthReady:", isAuthReady);
   const [activeTab, setActiveTab] = useState<'assets' | 'mail' | 'templates'>(isUserMode ? 'templates' : 'assets');
   const [editingBrands, setEditingBrands] = useState<Brand[]>(brands);
@@ -95,6 +97,8 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ brands, onUpdateBrands, on
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [isModified, setIsModified] = useState(false);
   
+  const ADMIN_EMAILS = ['twiztedimages@live.com', 'orchestraofdeath@gmail.com'];
+
   // Sync editingBrands with brands prop when not modified
   useEffect(() => {
     if (!isModified && !processingId) {
@@ -181,9 +185,9 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ brands, onUpdateBrands, on
     
     console.log(`Starting upload for ${id} - ${field}. File size: ${file.size} bytes`);
 
-    // Limit to ~700KB to ensure it fits in Firestore (1MB limit including base64 overhead)
-    if (file.size > 700 * 1024) {
-      alert("FILE TOO LARGE: Please use an image under 700KB for cloud sync. Larger files will fail to save to the database.");
+    const MAX_FILE_SIZE = 750 * 1024; // ~750KB to fit base64 in 1MB Firestore document
+    if (file.size > MAX_FILE_SIZE) {
+      alert(`FILE TOO LARGE: This image is ${(file.size / 1024 / 1024).toFixed(2)}MB. Please use an image under 0.75MB (750KB). Larger files exceed the secure database limit.`);
       // Reset input
       if (event.target) event.target.value = '';
       return;
@@ -226,8 +230,13 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ brands, onUpdateBrands, on
   };
 
   const handleSaveBrand = async (updatedBrand: Brand, allBrands: Brand[]) => {
-    if (!user || user.email !== 'orchestraofdeath@gmail.com' || !user.emailVerified) {
-      console.warn("Save skipped: User not authorized or verified");
+    if (!user || !user.email || !ADMIN_EMAILS.includes(user.email)) {
+      console.warn("Save skipped: User not authorized");
+      return;
+    }
+
+    if (isAssetsLoading) {
+      console.warn("Save blocked: Assets are still loading from Firestore. Please wait.");
       return;
     }
 
@@ -236,17 +245,18 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ brands, onUpdateBrands, on
       console.log(`Saving assets for brand: ${updatedBrand.id} to Firestore (split format)...`);
       
       // Fields to save individually to avoid 1MB document limit
-      const fields = ['imageUrl', 'videoUrl', 'videoThumbnailUrl', 'packagesImageUrl', 'description', 'longDescription', 'links'] as const;
+      const fields = ['name', 'category', 'theme', 'imageUrl', 'videoUrl', 'videoThumbnailUrl', 'packagesImageUrl', 'description', 'longDescription', 'links', 'appPortfolio', 'portfolio'] as const;
       
-      const savePromises = fields.map(field => {
-        const value = updatedBrand[field];
-        // We save even if null/undefined to ensure deletions are synced
-        return setDoc(doc(db, 'assets', `${updatedBrand.id}_${field}`), {
-          value: value || null,
-          brandId: updatedBrand.id,
-          updatedAt: serverTimestamp()
+      const savePromises = fields
+        .filter(field => updatedBrand[field] !== undefined && updatedBrand[field] !== null && (updatedBrand[field] as any) !== '')
+        .map(field => {
+          const value = updatedBrand[field];
+          return setDoc(doc(db, 'assets', `${updatedBrand.id}_${field}`), {
+            value: value,
+            brandId: updatedBrand.id,
+            updatedAt: serverTimestamp()
+          });
         });
-      });
 
       await Promise.all(savePromises);
       console.log(`Successfully saved all asset fields for brand: ${updatedBrand.id}`);
@@ -263,60 +273,65 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ brands, onUpdateBrands, on
   };
 
   const handleSave = async () => {
-    console.log("AdminMenu: handleSave called. User:", user?.email, "Verified:", user?.emailVerified);
+    console.log("AdminMenu: handleSave called. User:", user?.email);
     if (!user) {
-      alert("You must be logged in with an authorized account to save changes. Click the 'Login for Cloud Sync' button above.");
+      alert("You must be logged in with an authorized account to save changes.");
       return;
     }
 
-    if (user.email !== 'orchestraofdeath@gmail.com') {
-      alert(`Unauthorized account: ${user.email}. Please login with orchestraofdeath@gmail.com to save changes.`);
+    if (!user.email || !ADMIN_EMAILS.includes(user.email)) {
+      alert(`Unauthorized account: ${user.email}. Please login with a primary admin account to save changes.`);
+      return;
+    }
+
+    if (isAssetsLoading) {
+      alert("Please wait for all assets to finish loading from the database before saving changes.");
       return;
     }
 
     setProcessingId('saving-all');
     try {
-      console.log("Starting cloud sync for all brands (split format). Current editingBrands count:", editingBrands.length);
-      const fields = ['imageUrl', 'videoUrl', 'videoThumbnailUrl', 'packagesImageUrl', 'description', 'longDescription', 'links'] as const;
+      console.log("AdminMenu: Starting bulk sync for brands:", editingBrands.map(b => b.id));
+      const fields = ['name', 'category', 'theme', 'imageUrl', 'videoUrl', 'videoThumbnailUrl', 'packagesImageUrl', 'description', 'longDescription', 'links', 'appPortfolio', 'portfolio'] as const;
       const allPromises: Promise<void>[] = [];
 
+      let saveCount = 0;
       for (const brand of editingBrands) {
         for (const field of fields) {
           const value = brand[field];
-          allPromises.push(
-            setDoc(doc(db, 'assets', `${brand.id}_${field}`), {
-              value: value || null,
-              brandId: brand.id,
-              updatedAt: serverTimestamp()
-            })
-          );
+          if (value !== undefined && value !== null && (value as any) !== '') {
+            saveCount++;
+            allPromises.push(
+              setDoc(doc(db, 'assets', `${brand.id}_${field}`), {
+                value: value,
+                brandId: brand.id,
+                updatedAt: serverTimestamp()
+              })
+            );
+          }
         }
       }
 
+      console.log(`AdminMenu: Dispatching ${saveCount} Firestore setDoc operations...`);
+      if (allPromises.length === 0) {
+        showToast("No Changes", "No custom assets found to synchronize.");
+        setProcessingId(null);
+        return;
+      }
+
       await Promise.all(allPromises);
-      console.log("All brands saved to Firestore successfully.");
+      console.log("AdminMenu: Cloud sync completed successfully.");
       
       onUpdateBrands(editingBrands);
-      setIsModified(false); // Reset modified state after successful save
-      alert("SUCCESS: All assets have been synced to the Cloud Uplink.");
+      setIsModified(false);
+      alert(`SUCCESS: ${saveCount} assets have been synchronized to the cloud.`);
       onClose();
     } catch (error) {
-      console.error("Failed to save assets:", error);
-      alert("ERROR: Failed to save assets to the cloud. This is usually due to permission issues or file size limits (1MB per asset). Ensure you are logged in as orchestraofdeath@gmail.com and your email is verified.");
+      console.error("AdminMenu: Sync failed:", error);
+      const errorMessage = error instanceof Error ? error.message : "Internal Firestore Error";
+      alert(`ERROR: Sync failed. ${errorMessage}. Please check your connection and ensuring you are signed in as an authorized admin.`);
     } finally {
       setProcessingId(null);
-    }
-  };
-
-  const handleGoogleLogin = async () => {
-    console.log("AdminMenu: handleGoogleLogin called");
-    try {
-      const provider = new GoogleAuthProvider();
-      const result = await signInWithPopup(auth, provider);
-      console.log("AdminMenu: Login successful. User:", result.user.email);
-    } catch (error) {
-      console.error("Login failed:", error);
-      alert("Login failed. Please try again.");
     }
   };
 
@@ -328,13 +343,17 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ brands, onUpdateBrands, on
   };
 
   const handleResetBrand = async (brandId: string) => {
-    // Using a simpler confirmation for now to avoid window.confirm in iframe
+    if (isAssetsLoading) {
+      alert("Please wait for assets to load before resetting.");
+      return;
+    }
+
     const confirmed = window.confirm("Are you sure you want to reset this brand to its default settings? This will delete all custom images and content from the cloud.");
     if (!confirmed) return;
     
     setProcessingId(`reset-${brandId}`);
     try {
-      const fields = ['imageUrl', 'videoUrl', 'videoThumbnailUrl', 'packagesImageUrl', 'description', 'longDescription', 'links'] as const;
+      const fields = ['name', 'category', 'theme', 'imageUrl', 'videoUrl', 'videoThumbnailUrl', 'packagesImageUrl', 'description', 'longDescription', 'links', 'appPortfolio', 'portfolio'] as const;
       const deletePromises = fields.map(field => deleteDoc(doc(db, 'assets', `${brandId}_${field}`)));
       
       await Promise.all(deletePromises);
@@ -391,12 +410,9 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ brands, onUpdateBrands, on
           </div>
           <div className="flex items-center gap-2">
             {!isUserMode && !user && isAuthReady && (
-              <button 
-                onClick={handleGoogleLogin}
-                className="px-3 py-1.5 bg-white/10 hover:bg-white/20 rounded-lg text-[8px] font-futuristic font-bold uppercase tracking-widest text-white transition-all"
-              >
-                Login for Cloud Sync
-              </button>
+              <p className="text-[8px] font-futuristic font-bold uppercase tracking-widest text-red-500">
+                Unauthorized
+              </p>
             )}
             {!isUserMode && !isAuthReady && (
               <div className="px-3 py-1.5 bg-white/5 rounded-lg text-[8px] font-futuristic font-bold uppercase tracking-widest text-gray-500 animate-pulse">
@@ -445,7 +461,7 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ brands, onUpdateBrands, on
             <>
               <div className="bg-amber-500/10 border border-amber-500/30 p-4 rounded-xl mb-4">
                 <p className="text-[10px] text-amber-500 font-bold uppercase tracking-widest leading-relaxed">
-                  Notice: Custom assets are now synced to the Cloud Uplink (Firestore). For best performance, keep image files under 1MB. For videos, use YouTube or Vimeo links for optimal streaming.
+                  Notice: Custom assets are now synchronized to the secure database. For best performance, keep image files under 1MB. For videos, use YouTube or Vimeo links for optimal streaming.
                 </p>
               </div>
 
@@ -489,6 +505,21 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ brands, onUpdateBrands, on
                             onChange={(e) => handleFileUpload(brand.id, 'imageUrl', e.target.files?.[0] || null, e)}
                           />
                         </label>
+                        {brand.imageUrl && (
+                          <button 
+                            onClick={() => {
+                              const updatedBrand = { ...brand, imageUrl: null as any };
+                              const updatedAllBrands = editingBrands.map(b => b.id === brand.id ? updatedBrand : b);
+                              setEditingBrands(updatedAllBrands);
+                              setIsModified(true);
+                              handleSaveBrand(updatedBrand, updatedAllBrands);
+                            }}
+                            className="absolute bottom-2 right-2 p-1.5 bg-red-600/80 rounded-lg text-white opacity-0 group-hover:opacity-100 transition-opacity"
+                            title="Remove Photo"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        )}
                       </div>
                     </div>
 
@@ -570,7 +601,7 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ brands, onUpdateBrands, on
                           {brand.videoThumbnailUrl && (
                             <button 
                               onClick={() => {
-                                const updatedBrand = { ...brand, videoThumbnailUrl: undefined };
+                                const updatedBrand = { ...brand, videoThumbnailUrl: null as any };
                                 const updatedAllBrands = editingBrands.map(b => b.id === brand.id ? updatedBrand : b);
                                 setEditingBrands(updatedAllBrands);
                                 setIsModified(true);
@@ -743,7 +774,7 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ brands, onUpdateBrands, on
                         {brand.packagesImageUrl && (
                           <button 
                             onClick={() => {
-                              const updatedBrand = { ...brand, packagesImageUrl: undefined };
+                              const updatedBrand = { ...brand, packagesImageUrl: null as any };
                               const updatedAllBrands = editingBrands.map(b => b.id === brand.id ? updatedBrand : b);
                               setEditingBrands(updatedAllBrands);
                               setIsModified(true);
@@ -903,8 +934,8 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ brands, onUpdateBrands, on
                     <div key={entry.id} className="glass-card rounded-xl border border-white/5 p-4 space-y-3 group hover:border-red-500/30 transition-all">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
-                          <div className={`p-1.5 rounded-lg ${entry.type === 'waitlist' ? 'bg-blue-500/20 text-blue-500' : 'bg-green-500/20 text-green-500'}`}>
-                            {entry.type === 'waitlist' ? <List className="w-3 h-3" /> : <MessageSquare className="w-3 h-3" />}
+                          <div className={`p-1.5 rounded-lg ${entry.type === 'waitlist' ? 'bg-blue-500/20 text-blue-500' : entry.type === 'inquiry_ai' ? 'bg-amber-500/20 text-amber-500' : 'bg-green-500/20 text-green-500'}`}>
+                            {entry.type === 'waitlist' ? <List className="w-3 h-3" /> : entry.type === 'inquiry_ai' ? <Clock className="w-3 h-3" /> : <MessageSquare className="w-3 h-3" />}
                           </div>
                           <span className="text-xs font-bold text-white">{entry.email}</span>
                         </div>
@@ -916,7 +947,10 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ brands, onUpdateBrands, on
                       
                       <div className="pl-9 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-[8px] font-futuristic text-red-500 uppercase tracking-widest">Type: {entry.type}</span>
+                          <span className="text-[8px] font-futuristic text-red-500 uppercase tracking-widest">Type: {entry.type === 'inquiry_ai' ? 'AI INQUIRY' : entry.type}</span>
+                          {entry.phone && (
+                            <span className="text-[8px] font-futuristic text-blue-500 uppercase tracking-widest">Phone: {entry.phone}</span>
+                          )}
                           {entry.brandName && (
                             <span className="text-[8px] font-futuristic text-gray-500 uppercase tracking-widest">Brand: {entry.brandName}</span>
                           )}
@@ -1002,7 +1036,7 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ brands, onUpdateBrands, on
           ) : (
             <div className="text-center">
               <p className="text-[8px] font-futuristic text-gray-600 uppercase tracking-widest">
-                Data is synced in real-time with the secure cloud uplink.
+                Data is synchronized in real-time with the secure database.
               </p>
             </div>
           )}

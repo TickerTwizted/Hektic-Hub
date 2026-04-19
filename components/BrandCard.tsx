@@ -16,13 +16,14 @@ export const BrandCard: React.FC<BrandCardProps> = ({ brand, onClick }) => {
       className="group relative aspect-square sm:aspect-auto sm:h-64 overflow-hidden rounded-xl glass-card transition-all duration-500 hover:scale-[1.02] hover:red-border-glow text-left"
     >
       {brand.imageUrl && (
-        <div className="absolute inset-0 z-0 opacity-40 group-hover:opacity-60 transition-opacity duration-500">
+        <div className="absolute inset-0 z-0 opacity-100 transition-opacity duration-500">
           <img 
-            src={brand.imageUrl} 
+            src={brand.videoThumbnailUrl || brand.imageUrl} 
             alt={brand.name} 
-            className="w-full h-full object-cover grayscale group-hover:grayscale-0 transition-all duration-700"
+            className="w-full h-full object-cover transition-all duration-700"
+            referrerPolicy="no-referrer"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-black via-black/80 sm:via-black/70 to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
         </div>
       )}
       

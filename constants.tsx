@@ -44,26 +44,26 @@ export const BRANDS: Brand[] = [
     theme: { accent: '#ffffff' },
     appPortfolio: [
       {
+        id: 'bandtag',
+        name: 'BandTag',
+        description: 'The ultimate digital business card for musicians and industry professionals.',
+        imageUrl: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&q=80&w=800',
+        isHot: true,
+        category: 'Networking'
+      },
+      {
         id: 'nexus-pay',
         name: 'Nexus Pay',
         description: 'Next-gen decentralized crypto wallet with zero gas fees.',
         imageUrl: 'https://images.unsplash.com/photo-1621416894569-0f39ed31d247?auto=format&fit=crop&q=80&w=800',
-        isHot: true,
         category: 'Fintech'
       },
       {
-        id: 'fit-grid',
+        id: 'fitgrid',
         name: 'FitGrid',
-        description: 'AI-powered personal trainer in your pocket.',
-        imageUrl: 'https://images.unsplash.com/photo-1526506118085-60ce8714f8c5?auto=format&fit=crop&q=80&w=800',
+        description: 'AI-powered fitness social network.',
+        imageUrl: 'https://images.unsplash.com/photo-1517836357463-d25dfeac3438?auto=format&fit=crop&q=80&w=800',
         category: 'Health'
-      },
-      {
-        id: 'synth-flow',
-        name: 'SynthFlow',
-        description: 'Real-time collaborative music production environment.',
-        imageUrl: 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?auto=format&fit=crop&q=80&w=800',
-        category: 'Music'
       }
     ]
   },
@@ -134,7 +134,7 @@ export const BRANDS: Brand[] = [
     imageUrl: 'https://images.unsplash.com/photo-1511512578047-dfb367046420?auto=format&fit=crop&q=80&w=800',
     links: [
       { label: 'Join mailing list', url: '#', type: 'primary' },
-      { label: 'Get Pitchdeck', url: '#', type: 'secondary' }
+      { label: 'Get Pitchdeck', url: 'https://drive.google.com/file/d/10-SenD4TFmU2Y5FuEBefxYD-l_LGCull/view?usp=share_link', type: 'secondary' }
     ],
     theme: { accent: '#dc2626' }
   },
@@ -162,8 +162,8 @@ export const BRANDS: Brand[] = [
     imageUrl: 'https://images.unsplash.com/photo-1514525253361-bee8a187449a?auto=format&fit=crop&q=80&w=800',
     links: [
       { label: 'Band EPK', url: '#', type: 'primary' },
-      { label: 'Stream Now', url: '#', type: 'primary' },
-      { label: 'YouTube', url: '#', type: 'video' }
+      { label: 'Stream Now', url: 'https://open.spotify.com/artist/2dhkJka2cTHtKrVMIogmbf?si=wWKpCb3CS4SgGzPYY-fbyA', type: 'primary' },
+      { label: 'YouTube', url: 'https://www.youtube.com/@cryptamnesia', type: 'video' }
     ],
     theme: { accent: '#dc2626' }
   },

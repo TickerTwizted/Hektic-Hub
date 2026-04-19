@@ -1,15 +1,15 @@
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { CategoryType, Brand } from './types';
 import { BRANDS, CATEGORY_ICONS } from './constants';
 import { BrandCard } from './components/BrandCard';
 import { BrandModal } from './components/BrandModal';
 import { AdminMenu } from './components/AdminMenu';
-import { ChevronDown, Menu, ArrowRight, ShieldCheck } from 'lucide-react';
+import { ArrowRight, ShieldCheck, Loader2 } from 'lucide-react';
 
 import { db, auth } from './firebase';
 import { collection, onSnapshot } from 'firebase/firestore';
-import { onAuthStateChanged, User, signInWithPopup, GoogleAuthProvider } from 'firebase/auth';
+import { onAuthStateChanged, User, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from 'firebase/auth';
 
 const App: React.FC = () => {
   const [activeCategory, setActiveCategory] = useState<CategoryType | 'all'>('all');
@@ -17,12 +17,17 @@ const App: React.FC = () => {
   const [isAdminOpen, setIsAdminOpen] = useState(false);
   const [isUserMode, setIsUserMode] = useState(false);
   const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
-  const [adminPassword, setAdminPassword] = useState('');
-  const [passwordError, setPasswordError] = useState(false);
   const [brands, setBrands] = useState<Brand[]>(BRANDS);
   const [isAssetsLoading, setIsAssetsLoading] = useState(true);
   const [user, setUser] = useState<User | null>(null);
   const [isAuthReady, setIsAuthReady] = useState(false);
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
+  const [loginError, setLoginError] = useState<string | null>(null);
+  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+
+  const ADMIN_EMAILS = ['twiztedimages@live.com', 'orchestraofdeath@gmail.com'];
 
   // Handle URL parameters for QR code access
   useEffect(() => {
@@ -33,23 +38,36 @@ const App: React.FC = () => {
     }
   }, []);
 
-  // Handle Hash Routing for Privacy Policy
+  // Handle Initial Landing
+  useEffect(() => {
+    // Rule: The application MUST default to the main ecosystem view on landing.
+    // Clearing all hashes on load as requested by the user to ensure landing page priority.
+    // This overrides any previous deep-linking attempts that were causing disruptive landing.
+    if (window.location.hash) {
+      window.history.pushState("", document.title, window.location.pathname + window.location.search);
+    }
+    
+    // Safety: Ensure no modal is selected on initial load
+    setSelectedBrand(null);
+    setActiveCategory('all');
+  }, []);
+
+  // Handle Dynamic Hash Changes (Only for manual clicks while the app is already open)
   useEffect(() => {
     const handleHashChange = () => {
       const hash = window.location.hash;
+      // We only allow deep-linking if the user explicitly triggers a change, not on cold boot
       if (hash === '#/pocketopia/privacy-policy') {
         const pocketopia = brands.find(b => b.id === 'pocketopia');
         if (pocketopia) {
           setSelectedBrand(pocketopia);
         }
-      } else if (hash === '') {
-        // If hash is cleared, we might want to close modal, 
-        // but BrandModal has its own onClose that sets selectedBrand to null
+      } else if (!hash) {
+        setSelectedBrand(null);
       }
     };
 
     window.addEventListener('hashchange', handleHashChange);
-    
     return () => window.removeEventListener('hashchange', handleHashChange);
   }, [brands]);
 
@@ -57,18 +75,26 @@ const App: React.FC = () => {
   useEffect(() => {
     console.log("App: Setting up onAuthStateChanged");
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
-      console.log("App: Auth state changed:", currentUser?.email, "Verified:", currentUser?.emailVerified);
+      console.log("App: Auth state changed:", currentUser?.email);
       setUser(currentUser);
       setIsAuthReady(true);
+      
+      // Automatic admin entry if logged in as the specific admin email
+      if (currentUser?.email && ADMIN_EMAILS.includes(currentUser.email)) {
+        // setIsAdminOpen(true); // Disable auto-open to respect user's request for main menu first
+        setIsPasswordModalOpen(false);
+      }
     });
     return () => unsubscribe();
   }, []);
 
   // Load custom assets from Firestore on mount
   useEffect(() => {
-    console.log("App: Setting up assets onSnapshot");
+    console.log("App: Setting up assets onSnapshot observer...");
+    setIsAssetsLoading(true);
+    
     const unsubscribe = onSnapshot(collection(db, 'assets'), (snapshot) => {
-      console.log("App: Assets snapshot received. Count:", snapshot.size);
+      console.log(`App: Assets snapshot received. Count: ${snapshot.size}`);
       const overrides: Record<string, any> = {};
       
       snapshot.forEach((doc) => {
@@ -82,14 +108,23 @@ const App: React.FC = () => {
           const field = id.substring(lastUnderscoreIndex + 1);
           
           if (!overrides[brandId]) overrides[brandId] = {};
-          // Split assets take precedence
-          overrides[brandId][field] = data.value;
+          
+          // ROBUST EXTRACTION: Try 'value', then 'field', then the first relevant key
+          let extractedValue = data.value !== undefined ? data.value : data[field];
+          if (extractedValue === undefined) {
+             const keys = Object.keys(data).filter(k => k !== 'brandId' && k !== 'updatedAt');
+             if (keys.length > 0) extractedValue = data[keys[0]];
+          }
+
+          if (extractedValue !== undefined && extractedValue !== null && extractedValue !== '') {
+            overrides[brandId][field] = extractedValue;
+          }
         } else {
-          // Backward compatibility for the old single-doc format
-          // Only apply fields that haven't been set by split assets yet
+          // Backward compatibility for the old single-doc format (Legacy Hub Data)
           if (!overrides[id]) overrides[id] = {};
           Object.keys(data).forEach(key => {
-            if (overrides[id][key] === undefined) {
+            // Apply legacy field only if split field hasn't taken it yet
+            if (overrides[id][key] === undefined && data[key] !== null && data[key] !== '') {
               overrides[id][key] = data[key];
             }
           });
@@ -97,22 +132,32 @@ const App: React.FC = () => {
       });
 
       setBrands(() => {
-        console.log("App: Merging overrides into brands state");
+        console.log("App: Merging cloud overrides into brands state");
         return BRANDS.map(b => {
           const override = overrides[b.id];
           if (!override) return b;
 
-          console.log(`App: Applying overrides for ${b.id}`);
-          return {
-            ...b,
-            imageUrl: override.imageUrl !== undefined ? (override.imageUrl || b.imageUrl) : b.imageUrl,
-            videoUrl: override.videoUrl !== undefined ? (override.videoUrl || b.videoUrl) : b.videoUrl,
-            videoThumbnailUrl: override.videoThumbnailUrl !== undefined ? (override.videoThumbnailUrl || b.videoThumbnailUrl) : b.videoThumbnailUrl,
-            packagesImageUrl: override.packagesImageUrl !== undefined ? (override.packagesImageUrl || b.packagesImageUrl) : b.packagesImageUrl,
-            description: override.description !== undefined ? (override.description || b.description) : b.description,
-            longDescription: override.longDescription !== undefined ? (override.longDescription || b.longDescription) : b.longDescription,
-            links: override.links !== undefined ? (override.links || b.links) : b.links
-          };
+          const merged = { ...b };
+          
+          // Field Priority List - Expanded to include all user-customizable brand attributes
+          const syncFields = [
+            'name', 'category', 'theme', 'imageUrl', 'videoUrl', 'videoThumbnailUrl', 
+            'packagesImageUrl', 'description', 'longDescription', 'links', 'appPortfolio', 'portfolio'
+          ] as const;
+
+          syncFields.forEach(field => {
+            const val = override[field];
+            if (val !== undefined && val !== null && val !== '') {
+              // Deep merge for theme to prevent losing sub-fields if only one is updated
+              if (field === 'theme' && typeof val === 'object') {
+                merged.theme = { ...merged.theme, ...val };
+              } else {
+                (merged as any)[field] = val;
+              }
+            }
+          });
+
+          return merged;
         });
       });
       setIsAssetsLoading(false);
@@ -137,21 +182,20 @@ const App: React.FC = () => {
 
   const categories: CategoryType[] = ['services', 'entertainment', 'streaming', 'affiliations'];
 
-  const handleAdminClick = () => {
-    setIsPasswordModalOpen(true);
-    setPasswordError(false);
-    setAdminPassword('');
+  const handleCloseModal = () => {
+    setSelectedBrand(null);
+    // If we are closing the privacy policy, clear the hash so refresh doesn't re-trigger it
+    if (window.location.hash === '#/pocketopia/privacy-policy') {
+      window.history.pushState("", document.title, window.location.pathname + window.location.search);
+    }
   };
 
-  const handlePasswordSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (adminPassword === 'hektic2024') {
-      setIsUserMode(false);
+  const handleAdminClick = () => {
+    if (user?.email && ADMIN_EMAILS.includes(user.email)) {
       setIsAdminOpen(true);
-      setIsPasswordModalOpen(false);
-      setPasswordError(false);
     } else {
-      setPasswordError(true);
+      setIsPasswordModalOpen(true);
+      setLoginError(null);
     }
   };
 
@@ -214,11 +258,18 @@ const App: React.FC = () => {
 
       <header className="sticky top-0 z-40 bg-black/80 backdrop-blur-xl border-b border-white/10">
         <div className="max-w-7xl mx-auto px-6 h-20 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-red-600 rounded-lg flex items-center justify-center font-futuristic font-black text-xl shadow-[0_0_15px_rgba(220,38,38,0.6)]">
+          <div 
+            className="flex items-center gap-3 cursor-pointer group"
+            onClick={() => {
+              setActiveCategory('all');
+              setSelectedBrand(null);
+              window.history.pushState("", document.title, window.location.pathname + window.location.search);
+            }}
+          >
+            <div className="w-10 h-10 bg-red-600 rounded-lg flex items-center justify-center font-futuristic font-black text-xl shadow-[0_0_15px_rgba(220,38,38,0.6)] group-hover:scale-110 transition-transform">
               H
             </div>
-            <h1 className="font-futuristic text-2xl font-black tracking-tighter uppercase hidden sm:block">
+            <h1 className="font-futuristic text-2xl font-black tracking-tighter uppercase hidden sm:block group-hover:text-red-500 transition-colors">
               Hektic <span className="text-red-600">Hub</span>
             </h1>
           </div>
@@ -246,10 +297,7 @@ const App: React.FC = () => {
               onClick={handleAdminClick}
               className="hidden sm:flex items-center gap-2 px-4 py-2 rounded-full glass-card hover:bg-red-600/10 hover:border-red-600/50 transition-all text-[10px] font-futuristic font-bold text-gray-400 hover:text-red-500"
             >
-              <ShieldCheck className="w-4 h-4" /> ADMIN
-            </button>
-            <button className="p-2 rounded-full glass-card hover:bg-white/10 transition-colors">
-              <Menu className="w-5 h-5" />
+              <ShieldCheck className="w-4 h-4" /> LOGIN
             </button>
           </div>
         </div>
@@ -268,10 +316,6 @@ const App: React.FC = () => {
           <p className="text-base sm:text-xl text-gray-400 font-light max-w-2xl mx-auto leading-relaxed">
             A premier collective curated for the modern visionary.
           </p>
-        </div>
-
-        <div className="absolute bottom-6 sm:bottom-10 animate-bounce">
-          <ChevronDown className="w-5 h-5 sm:w-6 sm:h-6 text-red-600" />
         </div>
       </section>
 
@@ -372,7 +416,7 @@ const App: React.FC = () => {
         </div>
       </footer>
 
-      {selectedBrand && <BrandModal brand={selectedBrand} onClose={() => setSelectedBrand(null)} />}
+      {selectedBrand && <BrandModal brand={selectedBrand} onClose={handleCloseModal} />}
       
       {isAssetsLoading && (
         <div className="fixed inset-0 z-[200] bg-black flex flex-col items-center justify-center space-y-4">
@@ -381,7 +425,7 @@ const App: React.FC = () => {
           </div>
           <div className="space-y-1 text-center">
             <h3 className="font-futuristic text-xl font-black uppercase tracking-[0.3em] text-white">Initializing</h3>
-            <p className="text-[10px] text-red-500 font-bold uppercase tracking-widest animate-pulse">Syncing with Cloud Uplink...</p>
+            <p className="text-[10px] text-red-500 font-bold uppercase tracking-widest animate-pulse">Connecting to Hub...</p>
           </div>
         </div>
       )}
@@ -394,63 +438,131 @@ const App: React.FC = () => {
               <div className="w-16 h-16 bg-red-600 rounded-2xl mx-auto flex items-center justify-center shadow-[0_0_30px_rgba(220,38,38,0.4)]">
                 <ShieldCheck className="w-8 h-8 text-white" />
               </div>
-              <h3 className="font-futuristic text-2xl font-black uppercase tracking-widest mt-4">Security Check</h3>
-              <p className="text-[10px] text-gray-500 font-bold uppercase tracking-[0.2em]">Enter Command Center Access Code</p>
+              <h3 className="font-futuristic text-2xl font-black uppercase tracking-widest mt-4">Command Center</h3>
+              <p className="text-[10px] text-gray-500 font-bold uppercase tracking-[0.2em]">Authorized Personnel Only</p>
             </div>
 
-            <form onSubmit={handlePasswordSubmit} className="space-y-6">
-              <div className="space-y-2">
-                <input 
-                  type="password"
-                  autoFocus
-                  value={adminPassword}
-                  onChange={(e) => {
-                    setAdminPassword(e.target.value);
-                    setPasswordError(false);
-                  }}
-                  placeholder="••••••••"
-                  className={`w-full bg-white/5 border ${passwordError ? 'border-red-500 shadow-[0_0_15px_rgba(239,68,68,0.2)]' : 'border-white/10'} rounded-2xl px-6 py-4 text-center font-mono text-xl tracking-[0.5em] focus:outline-none focus:border-red-500 transition-all`}
-                />
-                {passwordError && (
-                  <p className="text-[10px] text-red-500 font-bold uppercase tracking-widest text-center animate-shake">
-                    Access Denied. Unauthorized entry detected.
-                  </p>
-                )}
-              </div>
+            <div className="space-y-6">
+              {(!user || !user.email || !ADMIN_EMAILS.includes(user.email)) ? (
+                <div className="space-y-4">
+                  <div className="flex border-b border-white/10 mb-2">
+                    <button 
+                      onClick={() => setAuthMode('signin')}
+                      className={`flex-1 py-2 text-[8px] font-futuristic font-bold uppercase tracking-widest transition-all ${authMode === 'signin' ? 'text-red-500 border-b-2 border-red-500' : 'text-gray-500'}`}
+                    >
+                      Sign In
+                    </button>
+                    <button 
+                      onClick={() => setAuthMode('signup')}
+                      className={`flex-1 py-2 text-[8px] font-futuristic font-bold uppercase tracking-widest transition-all ${authMode === 'signup' ? 'text-red-500 border-b-2 border-red-500' : 'text-gray-500'}`}
+                    >
+                      Create Account
+                    </button>
+                  </div>
 
-              {!user && (
-                <button 
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      const provider = new GoogleAuthProvider();
-                      await signInWithPopup(auth, provider);
-                    } catch (error) {
-                      console.error("Login failed:", error);
-                    }
-                  }}
-                  className="w-full flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-white/5 border border-white/10 font-futuristic text-[10px] font-bold uppercase tracking-widest hover:bg-white/10 transition-all"
-                >
-                  <ShieldCheck className="w-4 h-4 text-red-500" /> Login with Google for Cloud Sync
-                </button>
+                  <div className="space-y-3">
+                    <input 
+                      type="email"
+                      placeholder="EMAIL ADDRESS"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-[10px] text-white font-mono focus:outline-none focus:border-red-500 transition-all uppercase"
+                    />
+                    <input 
+                      type="password"
+                      placeholder="PASSWORD"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-[10px] text-white font-mono focus:outline-none focus:border-red-500 transition-all uppercase"
+                    />
+                  </div>
+
+                  <button 
+                    type="button"
+                    disabled={isLoggingIn || !email || !password}
+                    onClick={async () => {
+                      setIsLoggingIn(true);
+                      setLoginError(null);
+                      try {
+                        if (authMode === 'signin') {
+                          await signInWithEmailAndPassword(auth, email, password);
+                        } else {
+                          await createUserWithEmailAndPassword(auth, email, password);
+                        }
+                      } catch (error: any) {
+                        console.error("Auth failed:", error);
+                        setLoginError(error.message || "Failed to authenticate.");
+                      } finally {
+                        setIsLoggingIn(false);
+                      }
+                    }}
+                    className="w-full flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-white/5 border border-white/10 font-futuristic text-[10px] font-bold uppercase tracking-widest hover:bg-white/10 transition-all disabled:opacity-50"
+                  >
+                    {isLoggingIn ? (
+                      <Loader2 className="w-4 h-4 animate-spin text-red-500" />
+                    ) : (
+                      <ShieldCheck className="w-4 h-4 text-red-500" />
+                    )}
+                    {isLoggingIn ? 'Processing...' : (authMode === 'signin' ? 'Sign In' : 'Initialize Account')}
+                  </button>
+
+                  <button 
+                    onClick={() => {
+                      setIsAdminOpen(false);
+                      setIsPasswordModalOpen(false);
+                    }}
+                    className="w-full text-center text-[8px] font-futuristic text-gray-600 uppercase tracking-widest hover:text-white transition-colors py-2"
+                  >
+                    Continue as Guest
+                  </button>
+
+                  {loginError && (
+                    <p className="text-[10px] text-red-400 font-bold uppercase tracking-widest text-center">
+                      {loginError}
+                    </p>
+                  )}
+                  {user && user.email && !ADMIN_EMAILS.includes(user.email) && (
+                    <div className="space-y-2">
+                      <p className="text-[10px] text-gray-500 font-bold uppercase tracking-widest text-center">
+                        Connected as: {user.email} (Non-Admin)
+                      </p>
+                      <button 
+                        type="button"
+                        onClick={() => signOut(auth)}
+                        className="w-full text-[10px] text-red-500 font-bold uppercase tracking-widest hover:underline"
+                      >
+                        Sign Out to Switch Account
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-4 text-center">
+                   <p className="text-[10px] text-red-500 font-bold uppercase tracking-widest">
+                     Admin Session Verified
+                   </p>
+                   <button 
+                    onClick={() => {
+                      setIsAdminOpen(true);
+                      setIsPasswordModalOpen(false);
+                    }}
+                    className="w-full px-6 py-4 rounded-2xl bg-red-600 font-futuristic text-[10px] font-bold uppercase tracking-widest hover:bg-red-700 transition-all shadow-[0_0_20px_rgba(220,38,38,0.3)]"
+                  >
+                    Enter Command Center
+                  </button>
+                </div>
               )}
 
               <div className="flex gap-3">
                 <button 
                   type="button"
                   onClick={() => setIsPasswordModalOpen(false)}
-                  className="flex-1 px-6 py-4 rounded-2xl glass-card font-futuristic text-[10px] font-bold uppercase tracking-widest hover:bg-white/5 transition-all"
+                  className="w-full px-6 py-4 rounded-2xl glass-card font-futuristic text-[10px] font-bold uppercase tracking-widest hover:bg-white/5 transition-all"
                 >
-                  Abort
-                </button>
-                <button 
-                  type="submit"
-                  className="flex-1 px-6 py-4 rounded-2xl bg-red-600 font-futuristic text-[10px] font-bold uppercase tracking-widest hover:bg-red-700 transition-all shadow-[0_0_20px_rgba(220,38,38,0.3)]"
-                >
-                  Verify
+                  Exit
                 </button>
               </div>
-            </form>
+            </div>
           </div>
         </div>
       )}
@@ -470,6 +582,7 @@ const App: React.FC = () => {
           isUserMode={isUserMode}
           user={user}
           isAuthReady={isAuthReady}
+          isAssetsLoading={isAssetsLoading}
         />
       )}
     </div>

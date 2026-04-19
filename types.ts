@@ -1,5 +1,5 @@
 
-export type CategoryType = 'services' | 'entertainment' | 'affiliations' | 'streaming' | 'music-video-network';
+export type CategoryType = 'services' | 'entertainment' | 'affiliations' | 'streaming';
 
 export interface AppProject {
   id: string;
