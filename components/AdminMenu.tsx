@@ -279,57 +279,56 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ brands, onUpdateBrands, on
       return;
     }
 
-    if (!user.email || !ADMIN_EMAILS.includes(user.email)) {
-      alert(`Unauthorized account: ${user.email}. Please login with a primary admin account to save changes.`);
+    if (!user || !user.email || !ADMIN_EMAILS.includes(user.email)) {
+      alert(`Unauthorized account: ${user?.email}. Please login with a primary admin account to save changes.`);
       return;
     }
 
     if (isAssetsLoading) {
-      alert("Please wait for all assets to finish loading from the database before saving changes.");
+      alert("Please wait for all assets to finish loading from the cloud before saving changes.");
       return;
     }
 
     setProcessingId('saving-all');
+    let saveCount = 0;
     try {
-      console.log("AdminMenu: Starting bulk sync for brands:", editingBrands.map(b => b.id));
+      console.log("AdminMenu: Starting Full Ecosystem Cloud Sync...");
       const fields = ['name', 'category', 'theme', 'imageUrl', 'videoUrl', 'videoThumbnailUrl', 'packagesImageUrl', 'description', 'longDescription', 'links', 'appPortfolio', 'portfolio'] as const;
       const allPromises: Promise<void>[] = [];
 
-      let saveCount = 0;
-      for (const brand of editingBrands) {
-        for (const field of fields) {
-          const value = brand[field];
+      editingBrands.forEach(brand => {
+        fields.forEach(field => {
+          const value = (brand as any)[field];
           if (value !== undefined && value !== null && (value as any) !== '') {
-            saveCount++;
             allPromises.push(
               setDoc(doc(db, 'assets', `${brand.id}_${field}`), {
                 value: value,
                 brandId: brand.id,
                 updatedAt: serverTimestamp()
+              }).then(() => {
+                saveCount++;
               })
             );
           }
-        }
-      }
+        });
+      });
 
-      console.log(`AdminMenu: Dispatching ${saveCount} Firestore setDoc operations...`);
       if (allPromises.length === 0) {
-        showToast("No Changes", "No custom assets found to synchronize.");
+        showToast("No Changes", "No custom data found to synchronize.");
         setProcessingId(null);
         return;
       }
 
       await Promise.all(allPromises);
-      console.log("AdminMenu: Cloud sync completed successfully.");
+      console.log(`AdminMenu: Sync Complete. ${saveCount} assets saved.`);
       
       onUpdateBrands(editingBrands);
       setIsModified(false);
-      alert(`SUCCESS: ${saveCount} assets have been synchronized to the cloud.`);
+      alert(`SUCCESS: ${saveCount} asset fields have been permanently synchronized to the cloud.`);
       onClose();
-    } catch (error) {
+    } catch (error: any) {
       console.error("AdminMenu: Sync failed:", error);
-      const errorMessage = error instanceof Error ? error.message : "Internal Firestore Error";
-      alert(`ERROR: Sync failed. ${errorMessage}. Please check your connection and ensuring you are signed in as an authorized admin.`);
+      alert(`SYNC ERROR: ${error.message || 'Unknown network error'}. Please verify your authorized admin status.`);
     } finally {
       setProcessingId(null);
     }

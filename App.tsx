@@ -38,27 +38,29 @@ const App: React.FC = () => {
     }
   }, []);
 
+  // Find the currently selected brand from the live brands list to ensure it updates in real-time
+  const liveSelectedBrand = useMemo(() => {
+    if (!selectedBrand) return null;
+    return brands.find(b => b.id === selectedBrand.id) || selectedBrand;
+  }, [selectedBrand, brands]);
+
   // Handle Initial Landing
   useEffect(() => {
     // Rule: The application MUST default to the main ecosystem view on landing.
-    // Clearing all hashes on load as requested by the user to ensure landing page priority.
-    // This overrides any previous deep-linking attempts that were causing disruptive landing.
     if (window.location.hash) {
       window.history.pushState("", document.title, window.location.pathname + window.location.search);
     }
     
-    // Safety: Ensure no modal is selected on initial load
     setSelectedBrand(null);
     setActiveCategory('all');
   }, []);
 
-  // Handle Dynamic Hash Changes (Only for manual clicks while the app is already open)
+  // Handle Dynamic Hash Changes
   useEffect(() => {
     const handleHashChange = () => {
       const hash = window.location.hash;
-      // We only allow deep-linking if the user explicitly triggers a change, not on cold boot
       if (hash === '#/pocketopia/privacy-policy') {
-        const pocketopia = brands.find(b => b.id === 'pocketopia');
+        const pocketopia = brands.find(b => b.id === 'pocketopia') || BRANDS.find(b => b.id === 'pocketopia');
         if (pocketopia) {
           setSelectedBrand(pocketopia);
         }
@@ -132,14 +134,13 @@ const App: React.FC = () => {
       });
 
       setBrands(() => {
-        console.log("App: Merging cloud overrides into brands state");
+        console.log(`App: Merging ${Object.keys(overrides).length} custom cloud overrides into brands state.`);
         return BRANDS.map(b => {
           const override = overrides[b.id];
           if (!override) return b;
 
           const merged = { ...b };
           
-          // Field Priority List - Expanded to include all user-customizable brand attributes
           const syncFields = [
             'name', 'category', 'theme', 'imageUrl', 'videoUrl', 'videoThumbnailUrl', 
             'packagesImageUrl', 'description', 'longDescription', 'links', 'appPortfolio', 'portfolio'
@@ -147,8 +148,8 @@ const App: React.FC = () => {
 
           syncFields.forEach(field => {
             const val = override[field];
+            // Ensure we only apply valid, non-empty data from the cloud
             if (val !== undefined && val !== null && val !== '') {
-              // Deep merge for theme to prevent losing sub-fields if only one is updated
               if (field === 'theme' && typeof val === 'object') {
                 merged.theme = { ...merged.theme, ...val };
               } else {
@@ -416,7 +417,7 @@ const App: React.FC = () => {
         </div>
       </footer>
 
-      {selectedBrand && <BrandModal brand={selectedBrand} onClose={handleCloseModal} />}
+      {liveSelectedBrand && <BrandModal brand={liveSelectedBrand} onClose={handleCloseModal} />}
       
       {isAssetsLoading && (
         <div className="fixed inset-0 z-[200] bg-black flex flex-col items-center justify-center space-y-4">
